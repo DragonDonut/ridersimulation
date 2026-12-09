@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Golf Match Simulator</title>
+<meta name="claude:search" content="Golf match simulator and pairing analyzer. Build two teams of up to nine players with A+ to D- ratings, simulate Fourball, Best Ball scramble, Alternate Ball or Singles matches, compare every 2v2 pairing and find the best way to split a team into pairs. Looks like a clean dashboard with tabs and sortable tables.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f7f4;--card:#fff;--tx:#1d2a20;--mu:#667568;--bd:#d9dfd5;--ac:#1f7a4a;--ac2:#c2410c;--hi:#e8f3ec}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121813;--card:#1b241d;--tx:#e6ede7;--mu:#97a79a;--bd:#2f3d32;--ac:#4fc283;--ac2:#fb923c;--hi:#233628}}
+:root[data-theme=dark]{--bg:#121813;--card:#1b241d;--tx:#e6ede7;--mu:#97a79a;--bd:#2f3d32;--ac:#4fc283;--ac2:#fb923c;--hi:#233628}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:14px 16px 0;max-width:1100px;margin:auto}h1{font-size:20px;margin:0 0 8px}
+nav{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--bd)}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:9px 13px;color:var(--mu);font:inherit;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--ac);border-color:var(--ac);font-weight:600}
+main{max-width:1100px;margin:auto;padding:14px 16px 40px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:14px}
+.g{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input,select,textarea{width:100%;padding:7px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit}
+input[type=checkbox]{width:auto}
+button.b{background:var(--ac);color:#fff;border:0;border-radius:7px;padding:8px 14px;font:inherit;cursor:pointer;margin:2px 4px 2px 0}
+button.s{background:var(--hi);color:var(--tx);border:1px solid var(--bd)}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}th{color:var(--mu);font-weight:600;cursor:pointer}
+td.n,th.n{text-align:right}.mu{color:var(--mu);font-size:13px}.r1{color:var(--ac)}.r2{color:var(--ac2)}
+.pl{display:grid;grid-template-columns:24px 1fr 80px;gap:6px;margin-bottom:6px;align-items:center}
+.bar{display:flex;height:26px;border-radius:6px;overflow:hidden;font-size:12px;color:#fff;margin:8px 0}
+.bar div{display:flex;align-items:center;justify-content:center;min-width:0}
+.hist{display:flex;align-items:flex-end;gap:2px;height:80px}.hist i{flex:1;background:var(--ac);min-width:2px;border-radius:2px 2px 0 0}
+progress{width:100%}.hl{background:var(--hi)}h2{font-size:16px;margin:0 0 8px}p{margin:6px 0}
+</style></head><body>
+<header><h1>⛳ Golf Match Simulator</h1><nav id="nav"></nav></header><main id="main"></main>
+<script>
+/* ============ ENGINE (no DOM access; can move to a Web Worker unchanged) ============ */
+const Engine=(()=>{
+const R=['D-','D','D+','C-','C','C+','B-','B','B+','A-','A','A+'];
+const lp=(a,b,t)=>a+(b-a)*t;
+const defTable=()=>R.map((_,s)=>{const t=s/11;return[lp(.01,.22,t),lp(.17,.55,t),lp(.40,.20,t)].map(x=>+x.toFixed(3))});
+const mk=seed=>{let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+const cum=t=>t.map(([b,p,g])=>[b,b+p,b+p+g]);
+const th=(C,f)=>{f=Math.max(0,Math.min(11,f));const lo=Math.floor(f),hi=Math.min(11,lo+1),w=f-lo;return[0,1,2].map(i=>lp(C[lo][i],C[hi][i],w))};
+const nrm=r=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(6.283185307*r());
+const smp=(T,r)=>{const u=r();return u<T[0]?-1:u<T[1]?0:u<T[2]?1:2};
+function ts(f,T,c,r){
+ if(f==='singles'||T.length===1)return smp(T[0],r);
+ if(f==='fourball')return Math.min(smp(T[0],r),smp(T[1],r));
+ if(f==='scramble'){let s=9;for(let d=0;d<c.scrDraws;d++)s=Math.min(s,smp(T[0],r),smp(T[1],r));if(r()<c.scrBonus)s--;return s}
+ const m=smp(T[0],r)+smp(T[1],r);let s=m%2===0?m/2:(r()<.5?(m-1)/2:(m+1)/2);if(r()<c.altPen)s++;return s}
+function play(c,A,B,H,f,r,det){
+ const C=c._cum,TA=A.map(x=>th(C,x+nrm(r)*c.form)),TB=B.map(x=>th(C,x+nrm(r)*c.form));
+ const o={h:[0,0],b:[0,0],p:[0,0],g:[0,0],d:det?[]:null,TA,TB};
+ for(let i=0;i<H;i++){const a=ts(f,TA,c,r),b=ts(f,TB,c,r);
+  if(a<b)o.h[0]++;else if(b<a)o.h[1]++;
+  a<0?o.b[0]++:a===0?o.p[0]++:o.g[0]++;b<0?o.b[1]++:b===0?o.p[1]++:o.g[1]++;
+  if(det)o.d.push([a,b])}
+ return o}
+function tb(c,o,A,B,H,f,r){
+ if(f==='singles'){const a=smp(o.TA[0],r),b=smp(o.TB[0],r);if(a!==b)return a<b?0:1;
+  for(const k of['b','p'])if(o[k][0]!==o[k][1])return o[k][0]>o[k][1]?0:1;
+  if(o.g[0]!==o.g[1])return o.g[0]<o.g[1]?0:1;return r()<.5?0:1}
+ if(f!=='fourball'){const q=play(c,A,B,H,'fourball',r);if(q.h[0]!==q.h[1])return q.h[0]>q.h[1]?0:1}
+ if(o.b[0]!==o.b[1])return o.b[0]>o.b[1]?0:1;return r()<.5?0:1}
+async function sim(c,A,B,n,seed,prog,pick){
+ c._cum=cum(c.tbl);const r=mk(seed),f=c.format,H=c.holes,P=f==='singles'?c.pts.s:c.pts.t;
+ const S={w:[0,0],t:0,a:[0,0],e:[0,0],h:[0,0],m:0,wm:[0,0],hist:{}};let t0=performance.now();
+ for(let i=0;i<n;i++){
+  if(pick&&i%50===0)[A,B]=pick(r);
+  const o=play(c,A,B,H,f,r),d=o.h[0]-o.h[1];
+  S.h[0]+=o.h[0];S.h[1]+=o.h[1];S.m+=d;S.hist[d]=(S.hist[d]||0)+1;
+  if(d>0){S.w[0]++;S.e[0]+=P.w;S.wm[0]+=d;S.a[0]++}
+  else if(d<0){S.w[1]++;S.e[1]+=P.w;S.wm[1]-=d;S.a[1]++}
+  else{S.t++;S.e[0]+=P.h;S.e[1]+=P.h;if(c.tie)S.a[tb(c,o,A,B,H,f,r)]++}
+  if(prog&&(i&255)===255&&performance.now()-t0>40){await new Promise(x=>setTimeout(x));t0=performance.now();prog(i/n)}}
+ return{n,p1:S.w[0]/n,p2:S.w[1]/n,pt:S.t/n,a1:S.a[0]/n,a2:S.a[1]/n,e1:S.e[0]/n,e2:S.e[1]/n,h1:S.h[0]/n,h2:S.h[1]/n,m:S.m/n,
+  wm1:S.w[0]?S.wm[0]/S.w[0]:0,wm2:S.w[1]?S.wm[1]/S.w[1]:0,hist:S.hist,seed}}
+const parts=a=>{if(!a.length)return[[]];const f=a[0],o=[];for(let i=1;i<a.length;i++)for(const p of parts(a.filter((_,j)=>j&&j!==i)))o.push([[f,a[i]],...p]);return o};
+const perms=a=>a.length<2?[a]:a.flatMap((x,i)=>perms(a.filter((_,j)=>j!==i)).map(p=>[x,...p]));
+/* val(ourPair,oppPair)->expected points. Best assignment of our pairs to opp pairs, summed */
+function bestAssign(P,O,val){let best=null;for(const q of perms(O)){let t=0;const rows=P.map((p,i)=>{const v=val(p,q[i]);t+=v;return{p,o:q[i],v}});if(!best||t>best.t)best={t,rows}}return best}
+return{R,defTable,mk,sim,play,cum,parts,perms,bestAssign}})();
+</script>
+<script>
+/* ============ UI ============ */
+const R=Engine.R,$=id=>document.getElementById(id),KEY='golfsim_v1';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const FM={fourball:'Fourball',scramble:'Best Ball (Scramble)',alternate:'Alternate Ball',singles:'Singles'};
+const dflt=()=>({teams:[0,1].map(t=>({name:'Team '+(t+1),pl:Array.from({length:9},(_,i)=>({n:i<8?(t?'B':'A')+(i+1):'',r:i<8?[['A','B+','B','B-','C+','C','C-','D+'],['A-','B+','B','B','C+','C+','C-','D'][i]?['A-','B+','B','B','C+','C+','C-','D']:[]][t][i]:'C',on:i<8}))})),
+ cfg:{format:'fourball',holes:18,sims:10000,seed:'',tie:true,pairSims:1000,form:.6,scrDraws:2,scrBonus:.25,altPen:.15,pts:{t:{w:4,h:2},s:{w:2,h:1}},tbl:Engine.defTable()},
+ sel:[[0,1],[0,1]],mode:'fixed',opp:'snake',oppC:[[0,1],[2,3],[4,5],[6,7]],side:0});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const D=dflt();if(!S||!S.teams)S=D;S.cfg=Object.assign(D.cfg,S.cfg);for(const k in D)if(!(k in S))S[k]=D[k];
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const C=()=>S.cfg,ri=r=>R.indexOf(r),lab=(t,i)=>S.teams[t].pl[i].n.trim()||'P'+(i+1);
+const avail=t=>S.teams[t].pl.map((p,i)=>({i,r:ri(p.r),on:p.on})).filter(p=>p.on);
+const K=()=>C().format==='singles'?1:2;
+const pn=(t,a)=>a.map(i=>lab(t,i)).join(' + ');
+const f1=x=>(x*100).toFixed(1)+'%',f2=x=>x.toFixed(2);
+const getSeed=()=>C().seed===''||isNaN(+C().seed)?Math.floor(Math.random()*4294967296):+C().seed;
+let cache=null,sk='b1',sd=-1,tab='Teams',rows=null;
+const sig=()=>JSON.stringify([S.teams.map(t=>t.pl.map(p=>[p.on,p.r])),C().format,C().holes,C().tbl,C().form,C().scrDraws,C().scrBonus,C().altPen,C().pts,C().pairSims,C().tie,C().seed]);
+const opts=(a,v,f=x=>x)=>a.map(x=>`<option${f(x)==v?' selected':''}>${x}</option>`).join('');
+const ecfg=()=>({...C(),tbl:C().tbl});
+
+/* ---- tabs ---- */
+const TABS=['Teams','Match','Pairings','Optimizer','Model'];
+$('nav').innerHTML=TABS.map(t=>`<button data-t="${t}">${t}</button>`).join('');
+$('nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;show()}};
+function show(){[...$('nav').children].forEach(b=>b.className=b.dataset.t===tab?'on':'');$('main').innerHTML='';({Teams,Match,Pairings,Optimizer,Model})[tab]()}
+
+/* ---- Teams ---- */
+function Teams(){
+ $('main').innerHTML=`<div class="g">${[0,1].map(t=>`<div class="card"><label>Team name</label><input value="${esc(S.teams[t].name)}" oninput="S.teams[${t}].name=this.value;save()">
+ <p class="mu">Tick a player to make them available. Names and ratings can be changed at any time.</p>
+ ${S.teams[t].pl.map((p,i)=>`<div class="pl"><input type="checkbox" ${p.on?'checked':''} onchange="S.teams[${t}].pl[${i}].on=this.checked;save()"><input placeholder="Player ${i+1}" value="${esc(p.n)}" oninput="S.teams[${t}].pl[${i}].n=this.value;save()"><select onchange="S.teams[${t}].pl[${i}].r=this.value;save()">${opts([...R].reverse(),p.r)}</select></div>`).join('')}</div>`).join('')}</div>
+ <p class="mu">Everything is saved in this browser automatically. Go to <b>Match</b> to simulate.</p>`}
+
+/* ---- Match ---- */
+function selPick(t,k){const a=avail(t).map(p=>p.i);let s=(S.sel[t]||[]).filter(i=>a.includes(i));s=[...new Set(s)];for(const i of a)if(s.length<k&&!s.includes(i))s.push(i);S.sel[t]=s.slice(0,k);return S.sel[t]}
+function cfgPanel(){const c=C();return`<div class="g"><div><label>Format</label><select onchange="C().format=this.value;save();show()">${Object.entries(FM).map(([k,v])=>`<option value="${k}"${c.format===k?' selected':''}>${v}</option>`).join('')}</select></div>
+<div><label>Holes</label><select onchange="C().holes=+this.value;save()">${opts([9,18],c.holes)}</select></div>
+<div><label>Seed (blank = random)</label><input value="${c.seed}" oninput="C().seed=this.value;save()"></div>
+<div><label>Tie-breakers (Fourball result, birdies / singles shootout)</label><select onchange="C().tie=this.value==='1';save()"><option value="1"${c.tie?' selected':''}>On</option><option value="0"${c.tie?'':' selected'}>Off</option></select></div></div>`}
+function Match(){
+ const k=K(),c=C();
+ const sels=t=>{const s=selPick(t,k),a=avail(t);return`<div class="card"><h2 class="${t?'r2':'r1'}">${esc(S.teams[t].name)}</h2>${s.map((v,j)=>`<select onchange="S.sel[${t}][${j}]=+this.value;save()">${a.map(p=>`<option value="${p.i}"${p.i===v?' selected':''}>${esc(lab(t,p.i))} (${R[p.r]})</option>`).join('')}</select>`).join('<div style="height:6px"></div>')}</div>`};
+ $('main').innerHTML=`<div class="card">${cfgPanel()}<div class="g" style="margin-top:12px"><div><label>Pairings</label><select onchange="S.mode=this.value;save()"><option value="fixed"${S.mode==='fixed'?' selected':''}>Exact players chosen below</option><option value="random"${S.mode==='random'?' selected':''}>Randomized (new random pairs every 50 sims)</option></select></div>
+ <div><label>Simulations</label><input id="sims" type="number" min="1" value="${c.sims}" oninput="C().sims=Math.max(1,+this.value||1);save()"><span>${[1000,1e4,1e5].map(n=>`<button class="b s" onclick="$('sims').value=${n};C().sims=${n};save()">${n.toLocaleString()}</button>`).join('')}</span></div></div></div>
+ <div class="g">${sels(0)}${sels(1)}</div>
+ <button class="b" onclick="runMatch()">Simulate</button><button class="b s" onclick="card()">Play one match (scorecard)</button><button class="b s" onclick="rnd()">Randomize selection</button>
+ <progress id="pg" value="0" style="display:none"></progress><div id="out"></div>`}
+function rnd(){const k=K();[0,1].forEach(t=>S.sel[t]=avail(t).map(p=>p.i).sort(()=>Math.random()-.5).slice(0,k));save();Match()}
+function stat(s,A,B,hdr){const H=C().holes,mx=Math.max(...Object.values(s.hist));let hs='';for(let d=-H;d<=H;d++)hs+=`<i title="${d}: ${s.hist[d]||0}" style="height:${(s.hist[d]||0)/mx*100}%;${d===0?'background:var(--mu)':d<0?'background:var(--ac2)':''}"></i>`;
+ const adv=C().tie?`<tr><td>Advances (with tie-breakers)</td><td class="n">${f1(s.a1)}</td><td class="n">${f1(s.a2)}</td></tr>`:'';
+ return`<div class="card"><h2>${hdr}</h2><div class="bar"><div style="background:var(--ac);width:${s.p1*100}%">${f1(s.p1)}</div><div style="background:var(--mu);width:${s.pt*100}%">${s.pt>.06?f1(s.pt):''}</div><div style="background:var(--ac2);width:${s.p2*100}%">${f1(s.p2)}</div></div>
+ <div class="wrap"><table><tr><th></th><th class="n r1">${esc(S.teams[0].name)}<br>${esc(A)}</th><th class="n r2">${esc(S.teams[1].name)}<br>${esc(B)}</th></tr>
+ <tr><td>Win probability</td><td class="n">${f1(s.p1)}</td><td class="n">${f1(s.p2)}</td></tr><tr><td>Tie probability</td><td class="n" colspan="2">${f1(s.pt)}</td></tr>${adv}
+ <tr><td>Expected points</td><td class="n">${f2(s.e1)}</td><td class="n">${f2(s.e2)}</td></tr><tr><td>Average holes won</td><td class="n">${f2(s.h1)}</td><td class="n">${f2(s.h2)}</td></tr>
+ <tr><td>Avg margin when winning (holes)</td><td class="n">${f2(s.wm1)}</td><td class="n">${f2(s.wm2)}</td></tr><tr><td>Expected margin (holes, Team 1 minus Team 2)</td><td class="n" colspan="2">${s.m>=0?'+':''}${f2(s.m)}</td></tr></table></div>
+ <p class="mu">Margin distribution (holes up, left = Team 2 wins, right = Team 1 wins). ${s.n.toLocaleString()} sims, seed ${s.seed}.</p><div class="hist">${hs}</div></div>`}
+async function runMatch(){
+ const k=K(),pg=$('pg');pg.style.display='';const seed=getSeed(),rd=S.mode==='random';
+ const a=[selPick(0,k),selPick(1,k)],av=[avail(0),avail(1)];
+ const pick=rd?(r=>[0,1].map(t=>av[t].map(p=>[r(),p.r]).sort((x,y)=>x[0]-y[0]).slice(0,k).map(x=>x[1]))):null;
+ const rt=t=>a[t].map(i=>ri(S.teams[t].pl[i].r));
+ const s=await Engine.sim(ecfg(),rt(0),rt(1),C().sims,seed,v=>pg.value=v,pick);pg.style.display='none';
+ $('out').innerHTML=stat(s,rd?'random pairs':pn(0,a[0]),rd?'random pairs':pn(1,a[1]),FM[C().format]+' · '+C().holes+' holes')+($('out').dataset.c||'')}
+function card(){
+ const k=K(),a=[selPick(0,k),selPick(1,k)],c=ecfg();c._cum=Engine.cum(c.tbl);const r=Engine.mk(getSeed());
+ const o=Engine.play(c,a[0].map(i=>ri(S.teams[0].pl[i].r)),a[1].map(i=>ri(S.teams[1].pl[i].r)),c.holes,c.format,r,true);
+ let up=0;const sc=v=>v===0?'E':v>0?'+'+v:v;
+ const tr=o.d.map(([x,y],i)=>{up+=x<y?1:y<x?-1:0;return`<tr><td>${i+1}</td><td class="n ${x<y?'hl':''}">${sc(x)}</td><td class="n ${y<x?'hl':''}">${sc(y)}</td><td>${up===0?'All square':(up>0?esc(S.teams[0].name):esc(S.teams[1].name))+' '+Math.abs(up)+' UP'}</td></tr>`}).join('');
+ const res=o.h[0]===o.h[1]?'Halved':(o.h[0]>o.h[1]?S.teams[0].name:S.teams[1].name)+' wins '+Math.max(...o.h)+'–'+Math.min(...o.h);
+ $('out').innerHTML=`<div class="card"><h2>One simulated match: ${esc(res)}</h2><div class="wrap"><table><tr><th>Hole</th><th class="n">${esc(pn(0,a[0]))}</th><th class="n">${esc(pn(1,a[1]))}</th><th>Status</th></tr>${tr}</table></div><p class="mu">Scores are team scores relative to par. Birdies/pars/bogeys: ${o.b[0]}/${o.p[0]}/${o.g[0]} vs ${o.b[1]}/${o.p[1]}/${o.g[1]}.</p></div>`}
+
+/* ---- Pairings ---- */
+const units=t=>{const a=avail(t).map(p=>p.i),k=K();if(k===1)return a.map(i=>[i]);const o=[];for(let x=0;x<a.length;x++)for(let y=x+1;y<a.length;y++)o.push([a[x],a[y]]);return o};
+async function ensure(full,pg,limit){
+ const U=[units(0),units(1)],c=ecfg(),sg=sig();if(full&&cache&&cache.sig===sg)return cache.rows;
+ let pairs=[];U[0].forEach(a=>U[1].forEach(b=>pairs.push([a,b])));if(!full)pairs=pairs.sort(()=>Math.random()-.5).slice(0,limit);
+ const out=[],seed=getSeed();let t0=performance.now();
+ for(let i=0;i<pairs.length;i++){const[a,b]=pairs[i];
+  const s=await Engine.sim(c,a.map(j=>ri(S.teams[0].pl[j].r)),b.map(j=>ri(S.teams[1].pl[j].r)),C().pairSims,seed+i);out.push({a,b,...s});
+  if(performance.now()-t0>40){pg.value=i/pairs.length;await new Promise(x=>setTimeout(x));t0=performance.now()}}
+ if(full)cache={sig:sg,rows:out};return out}
+function Pairings(){
+ $('main').innerHTML=`<div class="card">${cfgPanel()}<div class="g" style="margin-top:12px"><div><label>Simulations per matchup</label><input type="number" min="100" value="${C().pairSims}" oninput="C().pairSims=Math.max(100,+this.value||100);save()"></div>
+ <div><label>Scope</label><select id="scope"><option value="all">Every matchup</option><option value="rand">Random sample of 30 matchups</option></select></div></div>
+ <button class="b" onclick="runPairs()">Analyze matchups</button><progress id="pg" value="0" style="display:none"></progress>
+ <p class="mu">${units(0).length} × ${units(1).length} = ${units(0).length*units(1).length} matchups for the current format and available players.</p></div><div id="out"></div>`;
+ if(cache&&cache.sig===sig())drawPairs(cache.rows)}
+async function runPairs(){const pg=$('pg');pg.style.display='';rows=await ensure($('scope').value==='all',pg,30);pg.style.display='none';drawPairs(rows)}
+function drawPairs(rs){rows=rs;const m=sk[0]==='b'?(sk==='b1'?r=>r.e1-r.e2:r=>r.e2-r.e1):r=>r[sk];
+ const L=[...rs].sort((x,y)=>sd*(m(x)-m(y))).slice(0,250);
+ const th=(k,t,n)=>`<th class="${n?'n':''}" onclick="sk='${k}';sd=${sk===k?-sd:-1};drawPairs(rows)">${t}${sk===k?(sd<0?' ▼':' ▲'):''}</th>`;
+ $('out').innerHTML=`<div class="card"><label>Sort preset</label><select onchange="sk=this.value;sd=-1;drawPairs(rows)"><option value="b1">Best for ${esc(S.teams[0].name)} (point advantage)</option><option value="b2">Best for ${esc(S.teams[1].name)}</option><option value="p1">Highest ${esc(S.teams[0].name)} win %</option><option value="p2">Highest ${esc(S.teams[1].name)} win %</option><option value="e1">Highest ${esc(S.teams[0].name)} exp. points</option><option value="e2">Highest ${esc(S.teams[1].name)} exp. points</option></select>
+ <div class="wrap"><table><tr><th>${esc(S.teams[0].name)}</th><th>${esc(S.teams[1].name)}</th>${th('p1','Win 1',1)}${th('pt','Tie',1)}${th('p2','Win 2',1)}${th('e1','E[pts] 1',1)}${th('e2','E[pts] 2',1)}${th('b1','Edge 1',1)}</tr>
+ ${L.map(r=>`<tr><td class="r1">${esc(pn(0,r.a))}</td><td class="r2">${esc(pn(1,r.b))}</td><td class="n">${f1(r.p1)}</td><td class="n">${f1(r.pt)}</td><td class="n">${f1(r.p2)}</td><td class="n">${f2(r.e1)}</td><td class="n">${f2(r.e2)}</td><td class="n">${r.e1-r.e2>=0?'+':''}${f2(r.e1-r.e2)}</td></tr>`).join('')}</table></div><p class="mu">Showing top ${L.length} of ${rs.length}. Win % is regulation (holes won); ties give both sides the half-match points.</p></div>`;
+ const s=$('out').querySelector('select');s.value=['b1','b2','p1','p2','e1','e2'].includes(sk)?sk:'b1'}
+
+/* ---- Optimizer ---- */
+function oppPairs(){const a=avail(1).sort((x,y)=>y.r-x.r).map(p=>p.i),n=a.length,m=S.opp;
+ if(m==='snake')return a.slice(0,n/2).map((x,i)=>[x,a[n-1-i]]);if(m==='adj')return a.filter((_,i)=>i%2===0).map((x,i)=>[x,a[2*i+1]]);
+ if(m==='random'){const b=[...a].sort(()=>Math.random()-.5);return b.filter((_,i)=>i%2===0).map((x,i)=>[x,b[2*i+1]])}
+ return S.oppC.slice(0,n/2)}
+function Optimizer(){
+ const n0=avail(0).length,n1=avail(1).length,ok=K()===2&&n0===n1&&n0%2===0&&n0>=4;
+ if(!ok){$('main').innerHTML=`<div class="card"><h2>Pair optimizer</h2><p>Needs a team format (not Singles) and an equal, even number (4 or more) of available players on both teams. Currently ${n0} vs ${n1}. Tick/untick players on the Teams tab (with 9 players, leave one out).</p>${cfgPanel()}</div>`;return}
+ const a1=avail(1).map(p=>p.i),np=n1/2;
+ $('main').innerHTML=`<div class="card"><h2>Best way to split a team into pairs</h2><p class="mu">Tests every way to divide the team into pairs (${n0===8?'105':Engine.parts(avail(0).map(p=>p.i)).length} splits) and every assignment of those pairs to the opponent’s pairs, using simulated expected points for each pair-vs-pair match.</p>${cfgPanel()}
+ <div class="g" style="margin-top:12px"><div><label>Optimize team</label><select onchange="S.side=+this.value;save()"><option value="0"${S.side?'':' selected'}>${esc(S.teams[0].name)}</option><option value="1"${S.side?' selected':''}>${esc(S.teams[1].name)}</option></select></div>
+ <div><label>Opponent (${esc(S.teams[1-S.side].name)}) pairs</label><select onchange="S.opp=this.value;save();Optimizer()"><option value="snake"${S.opp==='snake'?' selected':''}>Strongest with weakest</option><option value="adj"${S.opp==='adj'?' selected':''}>Like with like</option><option value="random"${S.opp==='random'?' selected':''}>Random</option><option value="custom"${S.opp==='custom'?' selected':''}>Custom (below)</option></select></div></div>
+ ${S.opp==='custom'?`<p class="mu">Custom opponent pairs${S.side?' (Team 1 players when optimizing Team 2)':' (Team 2 players)'}:</p>${Array.from({length:np},(_,j)=>`<div class="g" style="grid-template-columns:1fr 1fr;margin-bottom:6px">${[0,1].map(q=>`<select onchange="S.oppC[${j}][${q}]=+this.value;save()">${avail(1-S.side).map(p=>`<option value="${p.i}"${S.oppC[j][q]===p.i?' selected':''}>${esc(lab(1-S.side,p.i))}</option>`).join('')}</select>`).join('')}</div>`).join('')}`:''}
+ <button class="b" onclick="runOpt()">Find best pairing</button><progress id="pg" value="0" style="display:none"></progress></div><div id="out"></div>`}
+async function runOpt(){
+ const pg=$('pg');pg.style.display='';const rs=await ensure(true,pg);pg.style.display='none';
+ const sd_=S.side,me=sd_,op=1-sd_,M={};rs.forEach(r=>M[r.a+'|'+r.b]=r);
+ const val=(p,o)=>{const r=sd_?M[o+'|'+p]:M[p+'|'+o];return r?(sd_?r.e2:r.e1):0};
+ let O;if(S.opp==='custom')O=S.oppC.slice(0,avail(op).length/2).map(p=>[...p].sort((x,y)=>x-y));else{const sv=S.side;S.side=sv;const a=avail(op).sort((x,y)=>y.r-x.r).map(p=>p.i),n=a.length;
+  O=(S.opp==='snake'?a.slice(0,n/2).map((x,i)=>[x,a[n-1-i]]):S.opp==='adj'?a.filter((_,i)=>i%2===0).map((x,i)=>[x,a[2*i+1]]):(()=>{const b=[...a].sort(()=>Math.random()-.5);return b.filter((_,i)=>i%2===0).map((x,i)=>[x,b[2*i+1]])})()).map(p=>[...p].sort((x,y)=>x-y))}
+ if(new Set(O.flat()).size!==O.flat().length||O.flat().some(i=>!avail(op).some(p=>p.i===i))){$('out').innerHTML='<div class="card">Custom opponent pairs must use each available player exactly once.</div>';return}
+ const mine=avail(me).map(p=>p.i),all=Engine.parts(mine).map(P=>{const q=P.map(p=>[...p].sort((x,y)=>x-y));const b=Engine.bestAssign(q,O,val);return{P:q,...b}}).sort((x,y)=>y.t-x.t);
+ const srt=[...mine].sort((x,y)=>S.teams[me].pl[y].r===S.teams[me].pl[x].r?0:ri(S.teams[me].pl[y].r)-ri(S.teams[me].pl[x].r));
+ const key=P=>JSON.stringify(P.map(p=>[...p].sort((x,y)=>x-y)).sort());
+ const named={'Like with like (1&2, 3&4…)':srt.filter((_,i)=>i%2===0).map((x,i)=>[x,srt[2*i+1]]),'Strongest with weakest (1&n, 2&n-1…)':srt.slice(0,srt.length/2).map((x,i)=>[x,srt[srt.length-1-i]])};
+ const tot=all.length,mx=all[0].t,worst=all[tot-1].t,N=(P)=>{const q=P.map(p=>[...p].sort((x,y)=>x-y));return all.find(a=>key(a.P)===key(q))};
+ const line=r=>r.rows.map(x=>`${esc(pn(me,x.p))} vs ${esc(pn(op,x.o))} <span class="mu">(${f2(x.v)})</span>`).join('<br>');
+ const pts=C().pts.t;
+ $('out').innerHTML=`<div class="card"><h2>Best split for ${esc(S.teams[me].name)}</h2><p>Opponent pairs: ${esc(O.map(p=>pn(op,p)).join(' | '))}</p><p><b>Expected points: ${f2(mx)}</b> of ${pts.w*mine.length/2} available · worst possible split: ${f2(worst)} · spread ${f2(mx-worst)}</p><div class="wrap"><table><tr><th>#</th><th>Pairs and matchups (expected points)</th><th class="n">Total</th></tr>
+ ${all.slice(0,10).map((r,i)=>`<tr class="${i===0?'hl':''}"><td>${i+1}</td><td style="white-space:normal">${line(r)}</td><td class="n">${f2(r.t)}</td></tr>`).join('')}</table></div></div>
+ <div class="card"><h2>Compare with rating-based heuristics</h2><div class="wrap"><table><tr><th>Approach</th><th class="n">Total</th><th class="n">Rank of ${tot}</th></tr>${Object.entries(named).map(([k,P])=>{const r=N(P);return`<tr><td>${k}</td><td class="n">${f2(r.t)}</td><td class="n">${all.indexOf(r)+1}</td></tr>`}).join('')}</table></div><p class="mu">Simple rating-based pairing is often not optimal: the model rewards balanced pairs in Best Ball and Fourball, and complementary strengths against specific opposing pairs.</p></div>`}
+
+/* ---- Model ---- */
+function Model(){
+ const c=C(),rr=[...R].reverse(),mean=r=>{const[b,p,g]=c.tbl[r];return-b+g+2*Math.max(0,1-b-p-g)};
+ $('main').innerHTML=`<div class="card"><h2>How ratings become golf scores</h2>
+ <p>Each rating (A+ to D-) has a per-hole outcome distribution for one player: <b>birdie or better</b> (−1), <b>par</b> (0), <b>bogey</b> (+1) and <b>double bogey or worse</b> (+2, the remainder). Edit the table below to change any probability. The defaults slide linearly from a roughly scratch player (A+) to a high-handicapper (D-).</p>
+ <p><b>Day-to-day form:</b> every simulated match, each player’s rating is shifted by a random amount (normal, standard deviation set below, measured in rating steps) and the probabilities are interpolated between neighbouring rating rows, so a B can have an A-level day. Larger values mean more upsets.</p>
+ <p><b>Fourball:</b> each player draws a score per hole; the team takes the lower. <b>Best Ball (scramble):</b> both players draw several times (“draws each”) and the best result stands, which models picking the best shot at every stage; a bonus chance then removes one more stroke. <b>Alternate Ball:</b> the team score is the average of the two players’ draws (rounded randomly when halfway), with a chance of one extra stroke because a poor shot can’t be avoided. <b>Singles:</b> one draw each. The lower score wins the hole; the match winner has more holes.</p>
+ <p>Tie-breakers (optional): team ties go to a simulated Fourball match, then birdies, then a coin flip. Singles ties go to a one-hole shootout, then birdies, pars, fewer bogeys, then a coin flip.</p></div>
+ <div class="card"><h2>Rating table</h2><div class="wrap"><table><tr><th>Rating</th><th class="n">Birdie %</th><th class="n">Par %</th><th class="n">Bogey %</th><th class="n">Double+ %</th><th class="n">Strokes/hole vs par</th><th class="n">Per round</th></tr>
+ ${rr.map(r=>{const i=ri(r);return`<tr><td><b>${r}</b></td>${[0,1,2].map(j=>`<td><input class="n" style="width:70px;text-align:right" type="number" step="0.5" value="${+(c.tbl[i][j]*100).toFixed(1)}" oninput="setT(${i},${j},this.value)"></td>`).join('')}<td class="n" id="d${i}">${f1(Math.max(0,1-c.tbl[i].reduce((a,b)=>a+b)))}</td><td class="n" id="m${i}">${mean(i).toFixed(2)}</td><td class="n" id="r${i}">${(mean(i)*c.holes).toFixed(1)}</td></tr>`}).join('')}</table></div></div>
+ <div class="card"><h2>Format parameters</h2><div class="g">${[['form','Form variation (rating steps, SD)',.1],['scrDraws','Scramble: draws per player',1],['scrBonus','Scramble: extra-stroke chance (0–1)',.05],['altPen','Alternate: penalty chance (0–1)',.05]].map(([k,t,s])=>`<div><label>${t}</label><input type="number" step="${s}" min="0" value="${c[k]}" oninput="C().${k}=Math.max(0,+this.value||0);save()"></div>`).join('')}</div>
+ <h2 style="margin-top:14px">Match points</h2><div class="g">${[['t','w','Team formats: win'],['t','h','Team formats: half (each)'],['s','w','Singles: win'],['s','h','Singles: half (each)']].map(([a,b,t])=>`<div><label>${t}</label><input type="number" step="0.5" value="${c.pts[a][b]}" oninput="C().pts.${a}.${b}=+this.value||0;save()"></div>`).join('')}</div></div>
+ <div class="card"><h2>Calibrate from real score data</h2><p class="mu">Paste one line per rating: <code>rating,birdies,pars,bogeys,doubles-or-worse</code> (hole counts, e.g. <code>B,12,80,70,18</code>). Counts are blended with the current row; “prior weight” is how many holes the current values are worth.</p>
+ <textarea id="csv" rows="4" placeholder="B+,15,90,60,15"></textarea><div class="g" style="margin-top:8px"><div><label>Prior weight (holes)</label><input id="pw" type="number" value="100"></div></div>
+ <button class="b" onclick="calib()">Apply data</button><button class="b s" id="rs" onclick="rst()">Reset model to defaults</button><span id="msg" class="mu"></span></div>`}
+function setT(i,j,v){const c=C();c.tbl[i][j]=Math.max(0,(+v||0)/100);const s=c.tbl[i].reduce((a,b)=>a+b);if(s>1){c.tbl[i][j]-=s-1}
+ const[b,p,g]=c.tbl[i],d=Math.max(0,1-b-p-g),m=-b+g+2*d;$('d'+i).textContent=f1(d);$('m'+i).textContent=m.toFixed(2);$('r'+i).textContent=(m*c.holes).toFixed(1);save()}
+function calib(){let n=0;const w=+$('pw').value||0;$('csv').value.split('\n').forEach(l=>{const[r,...v]=l.split(',').map(x=>x.trim());const i=ri(r.toUpperCase().replace(/^([ABCD])$/,'$1'));const x=v.map(Number);if(i<0||x.length<4||x.some(isNaN))return;const t=x.reduce((a,b)=>a+b);if(!t)return;
+ C().tbl[i]=C().tbl[i].map((o,j)=>+((o*w+x[j])/(w+t)).toFixed(4));n++});save();$('msg').textContent=n+' rating rows updated.';Model()}
+function rst(){const b=$('rs');if(b.dataset.a){C().tbl=Engine.defTable();save();Model()}else{b.dataset.a=1;b.textContent='Click again to confirm reset'}}
+show();
+</script></body></html>
