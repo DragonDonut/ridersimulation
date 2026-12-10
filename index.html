@@ -102,10 +102,10 @@ const opts=(a,v,f=x=>x)=>a.map(x=>`<option${f(x)==v?' selected':''}>${x}</option
 const ecfg=()=>({...C(),tbl:C().tbl});
 
 /* ---- tabs ---- */
-const TABS=['Teams','Match','Pairings','Optimizer','Model'];
+const TABS=['Teams','Match','Simulate','Pairings','Optimizer','Model'];
 $('nav').innerHTML=TABS.map(t=>`<button data-t="${t}">${t}</button>`).join('');
 $('nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;show()}};
-function show(){[...$('nav').children].forEach(b=>b.className=b.dataset.t===tab?'on':'');$('main').innerHTML='';({Teams,Match,Pairings,Optimizer,Model})[tab]()}
+function show(){[...$('nav').children].forEach(b=>b.className=b.dataset.t===tab?'on':'');$('main').innerHTML='';({Teams,Match,Simulate,Pairings,Optimizer,Model})[tab]()}
 
 /* ---- Teams ---- */
 function Teams(){
@@ -239,6 +239,39 @@ async function runOpt2(){
  <div class="wrap"><table><tr><th>#</th><th>Pairs (avg points and win % vs the opposing pairs)</th><th class="n">Total pts</th></tr>${all.slice(0,10).map((r,i)=>`<tr class="${i?'':'hl'}"><td>${i+1}</td><td style="white-space:normal">${pn_(me,r.P)}</td><td class="n">${f2(r.t)}</td></tr>`).join('')}</table></div></div>
  <div class="card"><h2>Rating-based heuristics</h2><div class="wrap"><table><tr><th>Approach</th><th class="n">Total pts</th><th class="n">Rank of ${tot}</th></tr>${Object.entries(named).map(([k,P])=>{const i=find(P);return`<tr><td>${k}</td><td class="n">${f2(all[i].t)}</td><td class="n">${i+1}</td></tr>`}).join('')}</table></div></div>
  <div class="card"><h2>Individual pairs vs the opposing pool</h2><p class="mu">Average over all ${pool.length} opposing pairs in the pool (each equally likely to be faced). Top 15 of ${pr.length}.</p><div class="wrap"><table><tr><th>Pair</th><th class="n">Avg pts</th><th class="n">Win %</th></tr>${pr.slice(0,15).map(x=>`<tr><td>${esc(pn(me,x.p))}</td><td class="n">${f2(x.e)}</td><td class="n">${f1(x.w)}</td></tr>`).join('')}</table></div></div>`}
+/* ---- Simulate: a full set of matches ---- */
+let sres={};
+function sInit(){const k=K(),a=avail(0).map(p=>p.i),b=avail(1).map(p=>p.i),n=Math.min(Math.floor(a.length/k),Math.floor(b.length/k));let s=S.sim;
+ if(!s||s.k!==k||s.m.length!==n||s.m.some(m=>m[0].some(i=>!a.includes(i))||m[1].some(i=>!b.includes(i)))){S.sim={k,m:Array.from({length:n},()=>[[],[]])};sRand(-1,true);sres={}}}
+function sRand(j,q){const k=K(),s=S.sim;[0,1].forEach(t=>{const pool=avail(t).map(p=>p.i).sort(()=>Math.random()-.5);
+ if(j<0)s.m.forEach((m,x)=>m[t]=pool.slice(x*k,x*k+k));
+ else{const used=new Set(s.m.flatMap((m,x)=>x===j?[]:m[t]));let c=pool.filter(i=>!used.has(i));if(c.length<k)c=pool;s.m[j][t]=c.slice(0,k)}});save();if(!q)Simulate()}
+function Simulate(){sInit();const s=S.sim,k=K();
+ if(!s.m.length){$('main').innerHTML='<div class="card">Each team needs at least '+k+' available player(s).</div>';return}
+ const sel=(t,x,q)=>`<select onchange="S.sim.m[${x}][${t}][${q}]=+this.value;save()">${avail(t).map(p=>`<option value="${p.i}"${p.i===s.m[x][t][q]?' selected':''}>${esc(lab(t,p.i))} (${R[p.r]})</option>`).join('')}</select>`;
+ const dup=t=>{const f=s.m.flatMap(m=>m[t]);return f.length!==new Set(f).size};
+ $('main').innerHTML=`<div class="card">${cfgPanel()}<div class="g" style="margin-top:12px"><div><label>Simulations per match</label><input id="sims" type="number" min="1" value="${C().sims}" oninput="C().sims=Math.max(1,+this.value||1);save()"><span>${[1000,1e4,1e5].map(n=>`<button class="b s" onclick="$('sims').value=${n};C().sims=${n};save()">${n.toLocaleString()}</button>`).join('')}</span></div></div>
+ <p class="mu">${s.m.length} match${s.m.length>1?'es':''} for this format. Pick exact players for each match, randomize one match, or randomize them all.${dup(0)||dup(1)?' Note: a player is used in more than one match on the same team.':''}</p>
+ <button class="b" onclick="sRun()">Simulate all matches</button><button class="b s" onclick="sRand(-1)">Randomize all</button><button class="b s" onclick="sCards()">New scorecards</button><progress id="pg" value="0" style="display:none"></progress></div><div id="tot"></div>
+ ${s.m.map((m,x)=>`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Match ${x+1}</h2><button class="b s" onclick="sRand(${x})">Randomize this match</button></div><div class="g">${[0,1].map(t=>`<div><label class="${t?'r2':'r1'}">${esc(S.teams[t].name)}</label>${m[t].map((_,q)=>sel(t,x,q)).join('<div style="height:6px"></div>')}</div>`).join('')}</div><div id="r${x}"></div><div id="c${x}" class="wrap"></div></div>`).join('')}`;
+ s.m.forEach((m,x)=>{const q=sres[x];if(q&&q.k===JSON.stringify(m))$('r'+x).innerHTML=stat(q.r,pn(0,m[0]),pn(1,m[1]),'Result')});sTot();sCards()}
+async function sRun(){const s=S.sim,pg=$('pg');pg.style.display='';const base=getSeed(),c=ecfg();sres={};
+ for(let x=0;x<s.m.length;x++){const[a,b]=s.m[x];const r=await Engine.sim(c,a.map(i=>ri(S.teams[0].pl[i].r)),b.map(i=>ri(S.teams[1].pl[i].r)),C().sims,base+x*7919,v=>pg.value=(x+v)/s.m.length);
+  sres[x]={k:JSON.stringify(s.m[x]),r};$('r'+x).innerHTML=stat(r,pn(0,a),pn(1,b),'Result')}
+ pg.style.display='none';sTot();sCards()}
+function sTot(){const s=S.sim,P=K()===1?C().pts.s:C().pts.t;let d={0:1},e1=0,e2=0,h1=0,h2=0,n=0;
+ s.m.forEach((m,x)=>{const q=sres[x];if(!q||q.k!==JSON.stringify(m))return;const r=q.r;n++;e1+=r.e1;e2+=r.e2;h1+=r.h1;h2+=r.h2;const nd={};
+  for(const k in d)for(const[dd,p]of[[P.w,r.p1],[0,r.pt],[-P.w,r.p2]]){const key=+(+k+dd).toFixed(3);nd[key]=(nd[key]||0)+d[k]*p}d=nd});
+ if(!n){$('tot').innerHTML='';return}let w1=0,w2=0,t=0;for(const k in d){if(+k>0)w1+=d[k];else if(+k<0)w2+=d[k];else t+=d[k]}
+ $('tot').innerHTML=`<div class="card"><h2>Team totals across ${n} match${n>1?'es':''}</h2><div class="bar"><div style="background:var(--ac);width:${w1*100}%">${f1(w1)}</div><div style="background:var(--mu);width:${t*100}%">${t>.06?f1(t):''}</div><div style="background:var(--ac2);width:${w2*100}%">${f1(w2)}</div></div>
+ <div class="wrap"><table><tr><th></th><th class="n r1">${esc(S.teams[0].name)}</th><th class="n r2">${esc(S.teams[1].name)}</th></tr><tr><td>Expected total points</td><td class="n">${f2(e1)}</td><td class="n">${f2(e2)}</td></tr><tr><td>Expected holes won (all matches)</td><td class="n">${f2(h1)}</td><td class="n">${f2(h2)}</td></tr><tr><td>Chance of more total points</td><td class="n">${f1(w1)}</td><td class="n">${f1(w2)}</td></tr><tr><td>Chance total points are level</td><td class="n" colspan="2">${f1(t)}</td></tr></table></div><p class="mu">Treats the matches as independent, using regulation results (ties give both sides the half-match points).</p></div>`}
+function sc1(x){const m=S.sim.m[x],c=ecfg();c._cum=Engine.cum(c.tbl);const r=Engine.mk(Math.floor(Math.random()*4294967296));
+ const o=Engine.play(c,m[0].map(i=>ri(S.teams[0].pl[i].r)),m[1].map(i=>ri(S.teams[1].pl[i].r)),c.holes,c.format,r,true);let up=0;const sc=v=>v===0?'E':v>0?'+'+v:v,st=[];
+ o.d.forEach(([a,b])=>{up+=a<b?1:b<a?-1:0;st.push(up===0?'AS':(up>0?'T1':'T2')+' '+Math.abs(up))});
+ const res=o.h[0]===o.h[1]?'Halved '+o.h[0]+'–'+o.h[1]:(o.h[0]>o.h[1]?S.teams[0].name:S.teams[1].name)+' wins '+Math.max(...o.h)+'–'+Math.min(...o.h);
+ const row=(l,f,cl)=>`<tr><th style="cursor:default">${l}</th>${o.d.map((v,i)=>`<td class="n ${cl?cl(v):''}">${f(v,i)}</td>`).join('')}</tr>`;
+ return`<p style="margin-top:10px"><b>Sample scorecard:</b> ${esc(res)} <span class="mu">(one random match; scores vs par; birdies/pars/bogeys ${o.b[0]}/${o.p[0]}/${o.g[0]} vs ${o.b[1]}/${o.p[1]}/${o.g[1]})</span> <button class="b s" onclick="$('c${x}').innerHTML=sc1(${x})">Re-roll</button></p><table><tr><th style="cursor:default">Hole</th>${o.d.map((_,i)=>`<th class="n" style="cursor:default">${i+1}</th>`).join('')}</tr>${row(esc(pn(0,m[0])),v=>sc(v[0]),v=>v[0]<v[1]?'hl':'')}${row(esc(pn(1,m[1])),v=>sc(v[1]),v=>v[1]<v[0]?'hl':'')}${row('Status',(v,i)=>st[i])}</table>`}
+function sCards(){S.sim.m.forEach((_,x)=>{const e=$('c'+x);if(e)e.innerHTML=sc1(x)})}
 /* ---- Model ---- */
 function Model(){
  const c=C(),rr=[...R].reverse(),mean=r=>{const[b,p,g]=c.tbl[r];return-b+g+2*Math.max(0,1-b-p-g)};
